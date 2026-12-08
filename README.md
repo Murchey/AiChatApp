@@ -7,6 +7,16 @@
 
 > 纯 Cupertino（iOS 风格）UI，仅适配 Android。
 
+## ⭐ Star 趋势
+
+<p align="center">
+  <a href="https://star-history.com/#Murchey/AiChatApp&amp;Date">
+    <img width="720" alt="AiChat Star 趋势图" src="https://api.star-history.com/svg?repos=Murchey/AiChatApp&amp;type=Date">
+  </a>
+</p>
+
+> 图表由 [star-history.com](https://star-history.com) 基于 GitHub 实时数据生成，会随 Star 数自动更新；点击图片可查看交互式完整版本。
+
 ---
 
 ## 声明

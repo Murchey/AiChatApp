@@ -7,6 +7,16 @@ A **roleplay-style WeChat chat app** built with Flutter for Android. Features mu
 
 > Pure Cupertino (iOS-style) UI, Android-only.
 
+## ⭐ Star History
+
+<p align="center">
+  <a href="https://star-history.com/#Murchey/AiChatApp&amp;Date">
+    <img width="720" alt="AiChat star history chart" src="https://api.star-history.com/svg?repos=Murchey/AiChatApp&amp;type=Date">
+  </a>
+</p>
+
+> The chart is generated in real time by [star-history.com](https://star-history.com) from GitHub data and updates automatically as the star count grows. Click it for the interactive version.
+
 ---
 
 ## Disclaimer
