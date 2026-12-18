@@ -30,6 +30,7 @@
 - 构建前会先校验 `V<versionName>` 与标签一致；构建完成后，再用 `aapt dump badging` 从实际 APK 读取 `versionName` / `versionCode`，用于资产命名、校验和 Release 说明。不一致时工作流失败。
 - `--split-per-abi` 下 Flutter 会给各 ABI 的 APK 追加不同的 `versionCode` 后缀（本次实测：`armeabi-v7a`=1001、`arm64-v8a`=2001、`x86_64`=4001，基准 versionCode=1）。Release 说明与校验摘要使用主 APK（arm64-v8a）的 versionCode。
 - 发布新版本前，更新 `pubspec.yaml` 的 `version` 并提交、打标签即可。
+- 预发布版本必须使用 SemVer 连字符写法：`pubspec.yaml` 写 `1.7.8-beta.1`，tag 写 `V1.7.8-beta.1`；写成 `1.7.8.beta.1` 会导致 `flutter pub get` 失败（Flutter 版本号解析错误）。工作流会先校验 version 与 tag 的 SemVer 格式。
 
 ## 产物与兼容性
 

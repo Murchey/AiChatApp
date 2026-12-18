@@ -71,8 +71,8 @@ jobs:
           if [[ -z "$tag" && "$REF_TYPE" == "tag" ]]; then
             tag="$REF_NAME"
           fi
-          if [[ ! "$tag" =~ ^V[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
-            echo "::error::请填写大写 V 开头的版本标签，如 V1.7.7，或在 Use workflow from 选择该标签" >&2
+          if [[ ! "$tag" =~ ^V[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::请填写大写 V 开头的 SemVer 版本标签，如 V1.7.7 或 V1.7.8-beta.1，或在 Use workflow from 选择该标签" >&2
             exit 1
           fi
 
@@ -124,6 +124,11 @@ jobs:
           version="$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//' | tr -d '[:space:]')"
           if [[ -z "$version" ]]; then
             echo "::error::无法从 pubspec.yaml 读取 version" >&2
+            exit 1
+          fi
+          # pubspec 的 version 必须是合法 SemVer；预发布用连字符（1.7.8-beta.1），不能用点（1.7.8.beta.1）。
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::pubspec.yaml 的 version 不是合法的 SemVer：${version}。预发布请用连字符，如 1.7.8-beta.1（不能写成 1.7.8.beta.1）" >&2
             exit 1
           fi
           version_name="${version%%+*}"

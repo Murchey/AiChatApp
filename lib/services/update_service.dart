@@ -116,7 +116,7 @@ class UpdateService {
           : (giteeRelease?.notes ?? '');
 
       if (!includeCurrentRelease &&
-          !_isNewerVersion(latestVersion, currentVersion)) {
+          !isNewerVersion(latestVersion, currentVersion)) {
         return null;
       }
       // 用户点过「不再提醒」的版本不再弹出
@@ -294,17 +294,61 @@ class UpdateService {
     } catch (_) {}
   }
 
-  /// 简单的语义化版本号比较：latest > current 返回 true
-  static bool _isNewerVersion(String latest, String current) {
-    final l = latest.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final c = current.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final len = l.length > c.length ? l.length : c.length;
+  /// 语义化版本号比较（SemVer 2.0）：latest > current 返回 true。
+  ///
+  /// 支持 `1.7.8`、`1.7.8-beta.1`、`1.7.8+2` 等格式；预发布版本低于同核心
+  /// 的正式版（`1.7.8-beta.1` < `1.7.8`），预发布标识按 SemVer 规则比较
+  /// （数字标识按数值比较，数字标识低于字母标识）。
+  static bool isNewerVersion(String latest, String current) {
+    final l = _parseSemver(latest);
+    final c = _parseSemver(current);
+    for (var i = 0; i < 3; i++) {
+      if (l.core[i] != c.core[i]) return l.core[i] > c.core[i];
+    }
+    if (l.prerelease.isEmpty && c.prerelease.isEmpty) return false;
+    if (l.prerelease.isEmpty) return true; // 正式版 > 同核心预发布版
+    if (c.prerelease.isEmpty) return false;
+    final len = l.prerelease.length > c.prerelease.length
+        ? l.prerelease.length
+        : c.prerelease.length;
     for (var i = 0; i < len; i++) {
-      final a = i < l.length ? l[i] : 0;
-      final b = i < c.length ? c[i] : 0;
-      if (a > b) return true;
-      if (a < b) return false;
+      if (i >= l.prerelease.length) return false;
+      if (i >= c.prerelease.length) return true;
+      final a = l.prerelease[i];
+      final b = c.prerelease[i];
+      final an = int.tryParse(a);
+      final bn = int.tryParse(b);
+      if (an != null && bn != null) {
+        if (an != bn) return an > bn;
+      } else if (an != null) {
+        return false; // 数字标识 < 字母标识
+      } else if (bn != null) {
+        return true;
+      } else if (a != b) {
+        return a.compareTo(b) > 0;
+      }
     }
     return false;
+  }
+
+  /// 解析 SemVer：返回前 3 段核心版本与预发布标识；忽略 build metadata。
+  static ({List<int> core, List<String> prerelease}) _parseSemver(
+      String version) {
+    var v = version.trim();
+    if (v.startsWith('v') || v.startsWith('V')) v = v.substring(1);
+    final plus = v.indexOf('+');
+    if (plus >= 0) v = v.substring(0, plus);
+    final dash = v.indexOf('-');
+    final corePart = dash >= 0 ? v.substring(0, dash) : v;
+    final prereleasePart = dash >= 0 ? v.substring(dash + 1) : '';
+    final core = corePart.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    while (core.length < 3) {
+      core.add(0);
+    }
+    return (
+      core: core.sublist(0, 3),
+      prerelease:
+          prereleasePart.isEmpty ? const <String>[] : prereleasePart.split('.'),
+    );
   }
 }
