@@ -7,7 +7,9 @@
 - **release（默认）**：非 debuggable，执行 `flutter build apk --release --split-per-abi`，产物为按 ABI 拆分的 3 个 release APK，并额外复制一份无 ABI 后缀的兼容版。
 - **debug（历史兼容）**：带 `application-debuggable` 标记，执行 `flutter build apk --debug`，产物为 1 个通用 debug APK。
 
-两种类型都使用仓库里公开的 `signing/public-debug.keystore` 签名，不需要额外 Secrets。“release”指的是 Android 构建类型，不代表签名密钥是私密或安全的。
+两种类型都使用仓库里公开的 `signing/public-debug.keystore` 签名，不需要额外 Secrets。**当前 release 签名密钥就是这把密钥**：它与已发布包（如 GitHub Release V1.7.7）的签名证书一致，因此**可以在线直接构建 release 包**。“release”指的是 Android 构建类型，不代表签名密钥是私密或安全的。
+
+> **请认准发布渠道，而不是签名。** 这把密钥库与私钥随仓库公开，任何人都能签出同包名、同签名的安装包；签名相同只说明可以覆盖安装，不能证明安装包可信。请只从官方发布渠道（本仓库 GitHub Releases、Gitee 官方仓库 Releases）下载，并核对 `SHA256SUMS`。
 
 > 版本号以 `pubspec.yaml` 的 `version` 为准：`versionName` 由该值决定，工作流不会用 Flutter 参数覆盖，也不从 `run_number` 推导。标签必须等于 `V` + `version` 中的 `versionName`（`1.7.7+1` 时取 `1.7.7`）；发布前请先更新 `pubspec.yaml` 的版本。单次运行的显示名称由 `run-name` 生成。
 
@@ -20,7 +22,7 @@
 
 每次构建也会在 Actions 运行页上传 `apk` artifact，包含 APK 和 `SHA256SUMS`，保留 14 天。
 
-构建前会执行 `flutter pub get`、`flutter analyze lib` 与 `flutter test`；测试失败会中止构建。
+构建前会执行 `flutter pub get`、`flutter analyze lib --no-fatal-infos` 与 `flutter test`；测试失败会中止构建。
 
 ## 版本规则
 
@@ -47,13 +49,14 @@
 - 证书输出与校验结果会写入构建 job 的 Summary。任一校验失败都会中止构建或发布。
 - 两种构建类型都使用包名 `com.aichat.ai_chat` 与同一证书；不会改变签名。切换构建类型不会改变签名，但降级安装会被 Android 拒绝。
 
-## 公开 debug 签名
+## 当前 release 签名密钥（公开）
 
 - keystore：`signing/public-debug.keystore`；alias：`androiddebugkey`；store 密码与 key 密码均为 `android`。
 - 证书 SHA-256：`65950737617a2c3ef99a1c5b852e6c673327251d93c5beae280c277c107a8f1f`。
-- 这是**公开**密钥，私钥随仓库公开，任何人都能获取并构造同签名安装包。请不要仅凭签名判断安装包可信，应核对来源和 `SHA256SUMS`。
-- `android/app/build.gradle.kts` 的 `signingConfigs.getByName("debug")` 指向仓库内的 `signing/public-debug.keystore`，release 构建也共用这份签名；它与此前本地 `build_apk.bat` 产物签名一致，可覆盖安装。
-- 若未来改用私有 release 密钥，现有由公开 debug 密钥签名的安装包无法覆盖升级，用户需要先备份，再卸载并重新安装新签名的包。
+- 这把密钥就是当前 **release 与 debug 构建共用**的签名（已实测 GitHub Release V1.7.7 的 arm64-v8a APK 证书一致），并随仓库提交，因此 Actions 在线构建 release 不需要任何 Secrets。
+- 这是**公开**密钥，私钥随仓库公开，任何人都能获取并构造同签名安装包。**请认准发布渠道，而不是签名**：应以官方 Release 页面与 `SHA256SUMS` 为准，不要仅凭签名判断安装包可信。
+- `android/app/build.gradle.kts` 的 `signingConfigs.getByName("debug")` 指向仓库内的 `signing/public-debug.keystore`，`buildTypes.release` 也 `signingConfig = signingConfigs.getByName("debug")`，所以 release 与 debug 签名一致，可覆盖安装。
+- 若未来改用私有 release 密钥，现有由公开密钥签名的安装包无法覆盖升级，用户需要先备份，再卸载并重新安装新签名的包。
 
 ## 重新构建同一版本
 

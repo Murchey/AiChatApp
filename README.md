@@ -1375,7 +1375,9 @@ flutter build apk --release --split-per-abi
 
 ### GitHub Actions 打包
 
-仓库内置 [GitHub Actions 工作流](.github/workflows/android-apk.yml)（Android APK），可在 Actions 页面手动触发 release（默认，按 ABI 拆分）或 debug 构建，并创建/更新 GitHub Release 草稿或正式发布。完整用法、版本规则与签名说明见 [.github/RELEASING.md](.github/RELEASING.md)。
+仓库内置 [GitHub Actions 工作流](.github/workflows/android-apk.yml)（Android APK），可在 Actions 页面手动触发 release（默认，按 ABI 拆分）或 debug 构建，并创建/更新 GitHub Release 草稿或正式发布。当前 release 与 debug 共用仓库内公开的 `signing/public-debug.keystore`，无需额外 Secrets 即可在线构建 release 包。
+
+**请认准发布渠道，而不是签名**：密钥公开，任何人都能签出同包名、同签名的安装包，签名相同不能证明安装包可信；请只从官方 Release 渠道下载并核对 `SHA256SUMS`。完整用法、版本规则与签名说明见 [.github/RELEASING.md](.github/RELEASING.md)。
 
 ---
 
