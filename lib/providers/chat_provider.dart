@@ -630,6 +630,7 @@ class ChatProvider extends ChangeNotifier {
           conversationAvatar: _conversationAvatar,
           setRoleplayChoices: setRoleplayChoices,
           updateLastMessage: _updateConversationLastMessage,
+          onCharacterReplyComplete: _notifyCharacterMessage,
           compress: (systemPromptTokens) async {
             if (!enableCompression ||
                 compressModel == null ||

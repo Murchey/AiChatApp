@@ -33,6 +33,9 @@ class ChatStreamHooks {
       setRoleplayChoices;
   final void Function(String conversationId, String content) updateLastMessage;
   final Future<void> Function(int systemPromptTokens)? compress;
+  /// 整条语C回复成功完成并落库后回调：用于未读计数 + 系统通知。
+  final void Function(String conversationId, String content)?
+      onCharacterReplyComplete;
 
   const ChatStreamHooks({
     required this.getMessages,
@@ -51,6 +54,7 @@ class ChatStreamHooks {
     required this.setRoleplayChoices,
     required this.updateLastMessage,
     this.compress,
+    this.onCharacterReplyComplete,
   });
 }
 
@@ -224,6 +228,9 @@ Future<List<String>> runRoleplayStreamWithHooks({
       ),
     );
     await hooks.persist();
+    // 用户不在该会话页面（含 App 处于后台）时：未读 +1 并发送系统通知。
+    // 非流式回复在 addProactiveMessage 内已有同样的通知路径。
+    hooks.onCharacterReplyComplete?.call(conversationId, content);
     return content.isEmpty ? const [] : [content];
   } on LLMException catch (e) {
     hooks.setLastError(e.message);

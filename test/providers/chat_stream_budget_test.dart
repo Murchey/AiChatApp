@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ai_chat/models/message.dart';
 import 'package:ai_chat/models/chat_advanced_options.dart';
 import 'package:ai_chat/providers/api_provider.dart';
+import 'package:ai_chat/providers/chat_provider.dart';
 import 'package:ai_chat/providers/chat_roleplay_stream.dart';
 import 'package:ai_chat/providers/chat_token_estimator.dart';
 import 'package:ai_chat/providers/token_usage_provider.dart';
@@ -16,6 +17,7 @@ class StreamHarness {
   final replaced = <Message>[];
   final removed = <String>[];
   final errors = <String?>[];
+  final completedReplies = <MapEntry<String, String>>[];
   var clearReplyingCalls = 0;
 
   StreamHarness({this.history = const []});
@@ -36,6 +38,8 @@ class StreamHarness {
         conversationAvatar: (_) => '',
         setRoleplayChoices: (_, __) async {},
         updateLastMessage: (_, __) {},
+        onCharacterReplyComplete: (id, content) =>
+            completedReplies.add(MapEntry(id, content)),
       );
 }
 
@@ -139,6 +143,7 @@ void main() {
     expect(harness.removed, isEmpty);
     expect(harness.errors, [null, contains('聊天上下文超限')]);
     expect(harness.clearReplyingCalls, 1);
+    expect(harness.completedReplies, isEmpty);
     expect(harness.history, hasLength(1));
     expect(harness.history.single.id, 'old');
     expect(harness.history.single.content, List.filled(20000, '中').join());
@@ -160,6 +165,7 @@ void main() {
     expect(harness.removed, [harness.appended.single.id]);
     expect(harness.replaced.first.content, 'reply');
     expect(harness.clearReplyingCalls, 1);
+    expect(harness.completedReplies, isEmpty);
     final usage = TokenUsageProvider.instance.usageFor('conversation');
     expect(usage.sentTokens, 11);
     expect(usage.receivedTokens, 3);
@@ -185,6 +191,9 @@ void main() {
     expect(harness.appended, hasLength(1));
     expect(harness.removed, isEmpty);
     expect(harness.clearReplyingCalls, 1);
+    expect(harness.completedReplies, hasLength(1));
+    expect(harness.completedReplies.single.key, 'conversation');
+    expect(harness.completedReplies.single.value, 'reply');
     final usage = TokenUsageProvider.instance.usageFor('conversation');
     expect(usage.sentTokens, 11);
     expect(usage.receivedTokens, 3);
@@ -222,6 +231,7 @@ void main() {
     expect(requests.single['frequency_penalty'], 0.2);
     expect(result, ['ply']);
     expect(harness.replaced.last.content, 'ply');
+    expect(harness.completedReplies.single.value, 'ply');
   });
 
   test('streamed reply removed entirely after cleaning leaves no bubble',
@@ -240,5 +250,36 @@ void main() {
     expect(harness.appended, hasLength(1));
     expect(harness.removed, [harness.appended.single.id]);
     expect(harness.clearReplyingCalls, 1);
+    expect(harness.completedReplies, isEmpty);
+  });
+
+  test('ChatProvider increments unread after roleplay stream completes',
+      () async {
+    SharedPreferences.setMockInitialValues({'unread_notify': false});
+    final provider = ChatProvider();
+    addTearDown(provider.dispose);
+    final conversation = provider.getOrCreateConversation(
+      characterId: 'character-1',
+      characterName: 'Character',
+    );
+    expect(conversation.unreadCount, 0);
+
+    final result = await provider.runRoleplayStream(
+      conversationId: conversation.id,
+      model: model(),
+      characterName: 'Character',
+      characterSystemPrompt: 'Reply as Character',
+      userRelationship: '',
+      userNickname: 'User',
+      memoryPoints: const [],
+      contextCount: 20,
+      progressionStyle: '',
+      includeChoices: false,
+    );
+
+    expect(result, ['reply']);
+    final updated =
+        provider.conversations.firstWhere((c) => c.id == conversation.id);
+    expect(updated.unreadCount, 1);
   });
 }
