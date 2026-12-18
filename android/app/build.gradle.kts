@@ -28,6 +28,16 @@ android {
         versionName = flutter.versionName
     }
 
+    // Public debug identity retained for updates over existing debug installations.
+    // 仓库内固定的公开 debug 密钥库，本地与 GitHub Actions 共用同一签名，
+    // 保证 CI 产物可以覆盖安装历史 debug 包。
+    signingConfigs.getByName("debug") {
+        storeFile = rootProject.file("../signing/public-debug.keystore")
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

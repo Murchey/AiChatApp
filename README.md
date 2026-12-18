@@ -1373,6 +1373,10 @@ flutter build apk --release --split-per-abi
 # 产物位于 build\app\outputs\flutter-apk\
 ```
 
+### GitHub Actions 打包
+
+仓库内置 [GitHub Actions 工作流](.github/workflows/android-apk.yml)（Android APK），可在 Actions 页面手动触发 release（默认，按 ABI 拆分）或 debug 构建，并创建/更新 GitHub Release 草稿或正式发布。完整用法、版本规则与签名说明见 [.github/RELEASING.md](.github/RELEASING.md)。
+
 ---
 
 ## 自动更新机制

@@ -1,0 +1,440 @@
+name: Android APK
+
+# 版本名以 pubspec.yaml 的 version 为准；
+# 工作流不通过 Flutter 参数覆盖，也不从 run_number 推导。
+# 使用说明见 .github/RELEASING.md。
+run-name: Android APK (${{ inputs.build_type || 'release' }}) · ${{ inputs.tag || github.ref_name }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '版本标签（V + 当前 versionName），草稿模式可填写新标签'
+        required: false
+        type: string
+      build_type:
+        description: '构建类型：release（默认，按 ABI 拆分）或 debug（历史兼容）'
+        required: false
+        type: choice
+        options:
+          - release
+          - debug
+        default: release
+      draft:
+        description: '构建后保存为 Release 草稿（稍后手动发布）'
+        required: false
+        type: boolean
+        default: false
+
+# 默认只读；只有 release job 获得 contents: write。
+permissions:
+  contents: read
+
+env:
+  EXPECTED_CERT_SHA256: 65950737617a2c3ef99a1c5b852e6c673327251d93c5beae280c277c107a8f1f
+  FLUTTER_VERSION: 3.44.9
+  ANDROID_BUILD_TOOLS: 36.0.0
+
+jobs:
+  build:
+    name: Test and build APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      commit_sha: ${{ steps.commit.outputs.sha }}
+      draft: ${{ steps.version.outputs.draft }}
+      build_type: ${{ steps.version.outputs.build_type }}
+      version_name: ${{ steps.apk_version.outputs.version_name }}
+      version_code: ${{ steps.apk_version.outputs.version_code }}
+    steps:
+      - name: Resolve tag and validate inputs
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          set -euo pipefail
+
+          build_type="${INPUT_BUILD_TYPE:-release}"
+          if [[ "$build_type" != "release" && "$build_type" != "debug" ]]; then
+            echo "::error::build_type 只支持 release 或 debug，收到：${build_type}" >&2
+            exit 1
+          fi
+
+          tag="$INPUT_TAG"
+          if [[ -z "$tag" && "$REF_TYPE" == "tag" ]]; then
+            tag="$REF_NAME"
+          fi
+          if [[ ! "$tag" =~ ^V[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error::请填写大写 V 开头的版本标签，如 V1.7.7，或在 Use workflow from 选择该标签" >&2
+            exit 1
+          fi
+
+          {
+            echo "draft=${INPUT_DRAFT}"
+            echo "tag=${tag}"
+            echo "build_type=${build_type}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "tag=${tag} draft=${INPUT_DRAFT} buildType=${build_type}"
+
+      - name: Checkout source and tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select release source and verify build prerequisites
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          SAVE_AS_DRAFT: ${{ steps.version.outputs.draft }}
+        run: |
+          set -euo pipefail
+          if git show-ref --verify --quiet "refs/tags/${TAG}"; then
+            git checkout --detach "refs/tags/${TAG}"
+          elif [[ "$SAVE_AS_DRAFT" != "true" ]]; then
+            echo "::error::标签 ${TAG} 不存在。请先推送标签，或勾选草稿模式" >&2
+            exit 1
+          fi
+
+          missing=()
+          [[ -f pubspec.yaml ]] || missing+=("pubspec.yaml")
+          [[ -f android/app/build.gradle.kts ]] || missing+=("android/app/build.gradle.kts")
+          [[ -f signing/public-debug.keystore ]] || missing+=("signing/public-debug.keystore")
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::tag ${TAG} 不包含发布前置改造（缺少：${missing[*]}）。请对包含 Android 工程、公开 debug 签名与本工作流的提交打 tag。" >&2
+            exit 1
+          fi
+
+      - name: Record built commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Verify pubspec version matches tag
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//' | tr -d '[:space:]')"
+          if [[ -z "$version" ]]; then
+            echo "::error::无法从 pubspec.yaml 读取 version" >&2
+            exit 1
+          fi
+          version_name="${version%%+*}"
+          if [[ "V${version_name}" != "$TAG" ]]; then
+            echo "::error::标签 ${TAG} 与 pubspec.yaml 的 version ${version} 不一致；请统一 pubspec.yaml 的版本与标签（标签应为 V${version_name}）" >&2
+            exit 1
+          fi
+          echo "pubspec version=${version}（versionName=${version_name}）"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0 platform-tools'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze and run unit tests
+        run: |
+          set -euo pipefail
+          # 仓库存在既有 info 级 lint（非本次改动），不让 info 阻断打包；error/warning 仍会失败。
+          flutter analyze lib --no-fatal-infos
+          flutter test
+
+      - name: Build APK
+        env:
+          BUILD_TYPE: ${{ steps.version.outputs.build_type }}
+        run: |
+          set -euo pipefail
+          if [[ "$BUILD_TYPE" == "release" ]]; then
+            flutter build apk --release --split-per-abi
+          else
+            flutter build apk --debug
+          fi
+
+      - name: Read version from built APK
+        id: apk_version
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          BUILD_TYPE: ${{ steps.version.outputs.build_type }}
+        run: |
+          set -euo pipefail
+          if [[ "$BUILD_TYPE" == "release" ]]; then
+            apk="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          else
+            apk="build/app/outputs/flutter-apk/app-debug.apk"
+          fi
+          test -f "$apk"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK environment is missing}}"
+          aapt="${sdk_root}/build-tools/${ANDROID_BUILD_TOOLS}/aapt"
+          test -x "$aapt"
+          badging="$("$aapt" dump badging "$apk")"
+          package_line="$(grep -m1 '^package:' <<<"$badging")"
+          version_name="$(sed -n "s/.*versionName='//; s/'.*//p" <<<"$package_line")"
+          version_code="$(sed -n "s/.*versionCode='//; s/'.*//p" <<<"$package_line")"
+          if [[ -z "$version_name" || -z "$version_code" ]]; then
+            echo "::error::无法从 APK 读取 versionName / versionCode：$package_line" >&2
+            exit 1
+          fi
+          if [[ "V${version_name}" != "$TAG" ]]; then
+            echo "::error::标签 ${TAG} 与应用 versionName ${version_name} 不一致；请统一 pubspec.yaml 的版本与标签（标签应为 V${version_name}）" >&2
+            exit 1
+          fi
+          {
+            echo "version_name=${version_name}"
+            echo "version_code=${version_code}"
+          } >> "$GITHUB_OUTPUT"
+          echo "APK versionName=${version_name} versionCode=${version_code}"
+
+      - name: Stage APKs and checksum
+        env:
+          APP_VERSION_NAME: ${{ steps.apk_version.outputs.version_name }}
+          BUILD_TYPE: ${{ steps.version.outputs.build_type }}
+        run: |
+          set -euo pipefail
+          src_dir="build/app/outputs/flutter-apk"
+          base="AiChat-V${APP_VERSION_NAME}"
+          rm -rf release-apk
+          mkdir -p release-apk
+          if [[ "$BUILD_TYPE" == "release" ]]; then
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              src="${src_dir}/app-${abi}-release.apk"
+              if [[ ! -f "$src" ]]; then
+                echo "::error::缺少按 ABI 拆分的产物 ${src}" >&2
+                exit 1
+              fi
+              cp "$src" "release-apk/${base}-${abi}.apk"
+            done
+            # 无 ABI 后缀的向后兼容版：与本地 build_apk.bat 一致，取 arm64-v8a
+            cp "release-apk/${base}-arm64-v8a.apk" "release-apk/${base}.apk"
+          else
+            src="${src_dir}/app-debug.apk"
+            test -f "$src"
+            cp "$src" "release-apk/${base}.apk"
+          fi
+          (cd release-apk && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Verify signature, debuggable flag, version, and checksum
+        env:
+          APP_VERSION_NAME: ${{ steps.apk_version.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.apk_version.outputs.version_code }}
+          BUILD_TYPE: ${{ steps.version.outputs.build_type }}
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK environment is missing}}"
+          apksigner="${sdk_root}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+          aapt="${sdk_root}/build-tools/${ANDROID_BUILD_TOOLS}/aapt"
+          test -x "$apksigner"
+          test -x "$aapt"
+
+          shopt -s nullglob
+          apks=(release-apk/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::没有可校验的 APK" >&2
+            exit 1
+          fi
+
+          summary_file="$(mktemp)"
+          for apk in "${apks[@]}"; do
+            certs="$("$apksigner" verify --verbose --print-certs "$apk" 2>&1)"
+            printf '%s\n' "$certs"
+            normalized="$(printf '%s\n' "$certs" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+            if ! grep -Fq "$EXPECTED_CERT_SHA256" <<<"$normalized"; then
+              echo "::error::${apk} 签名证书 SHA-256 不匹配，预期 ${EXPECTED_CERT_SHA256}" >&2
+              exit 1
+            fi
+
+            badging="$("$aapt" dump badging "$apk")"
+            if [[ "$BUILD_TYPE" == "debug" ]]; then
+              if ! grep -q '^application-debuggable' <<<"$badging"; then
+                echo "::error::${apk} 未标记为 debuggable" >&2
+                exit 1
+              fi
+            elif grep -q '^application-debuggable' <<<"$badging"; then
+              echo "::error::${apk} 不应标记为 debuggable" >&2
+              exit 1
+            fi
+
+            package_line="$(grep -m1 '^package:' <<<"$badging")"
+            if ! grep -Fq "versionName='${APP_VERSION_NAME}'" <<<"$package_line"; then
+              echo "::error::${apk} 的 versionName 与预期不一致：${package_line}" >&2
+              exit 1
+            fi
+            apk_version_code="$(sed -n "s/.*versionCode='//; s/'.*//p" <<<"$package_line")"
+            echo "- \`$(basename "$apk")\`：versionName \`${APP_VERSION_NAME}\`，versionCode \`${apk_version_code}\`" >> "$summary_file"
+          done
+
+          (cd release-apk && sha256sum -c SHA256SUMS)
+
+          label="Release"
+          if [[ "$BUILD_TYPE" == "debug" ]]; then
+            label="Debug"
+          fi
+          {
+            echo "### ${label} APK 校验通过"
+            echo
+            echo "- 构建类型: \`${BUILD_TYPE}\`"
+            echo "- versionName: \`${APP_VERSION_NAME}\`"
+            echo "- 主 APK versionCode: \`${APP_VERSION_CODE}\`（按 ABI 拆分时各 APK 的 versionCode 由 Flutter 追加 ABI 编号）"
+            echo "- 证书 SHA-256: \`${EXPECTED_CERT_SHA256}\`"
+            echo
+            echo "产物："
+            echo
+            cat "$summary_file"
+            echo
+            echo '```text'
+            cat release-apk/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: release-apk/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Save GitHub release or draft
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.build.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout built commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.commit_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release source before uploading
+        env:
+          BUILT_COMMIT: ${{ needs.build.outputs.commit_sha }}
+          TAG: ${{ needs.build.outputs.tag }}
+          SAVE_AS_DRAFT: ${{ needs.build.outputs.draft }}
+        run: |
+          set -euo pipefail
+          if tag_commit="$(git rev-parse --verify "refs/tags/${TAG}^{commit}" 2>/dev/null)"; then
+            if [[ "$tag_commit" != "$BUILT_COMMIT" ]]; then
+              echo "::error::tag ${TAG} 指向 ${tag_commit}，但 APK 构建自 ${BUILT_COMMIT}" >&2
+              exit 1
+            fi
+          elif [[ "$SAVE_AS_DRAFT" != "true" ]]; then
+            echo "::error::tag ${TAG} 在仓库中不存在" >&2
+            exit 1
+          fi
+
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: release-apk
+
+      - name: Verify downloaded checksum
+        run: |
+          set -euo pipefail
+          test -f "release-apk/AiChat-V${{ needs.build.outputs.version_name }}.apk"
+          (cd release-apk && sha256sum -c SHA256SUMS)
+          cat release-apk/SHA256SUMS
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+          COMMIT_SHA: ${{ needs.build.outputs.commit_sha }}
+          SAVE_AS_DRAFT: ${{ needs.build.outputs.draft }}
+          BUILD_TYPE: ${{ needs.build.outputs.build_type }}
+        run: |
+          set -euo pipefail
+          if [[ "$BUILD_TYPE" == "release" ]]; then
+            variant_label="Release 版"
+            variant_note="本 Release 由 GitHub Actions 自动构建，产物为 **release APK**（非 debuggable，按 ABI 拆分，使用仓库公开 debug 签名）。"
+          else
+            variant_label="Debug 版"
+            variant_note="本 Release 由 GitHub Actions 自动构建，产物为 **debug APK**（带 debuggable 标记，使用仓库公开 debug 签名）。"
+          fi
+          notes_file="$(mktemp)"
+          {
+            echo "## AiChat ${VERSION_NAME}（${variant_label}）"
+            echo
+            echo "$variant_note"
+            echo
+            echo "- 构建类型: \`${BUILD_TYPE}\`"
+            echo
+            echo "- Tag: \`${TAG}\`"
+            echo "- Commit: \`${COMMIT_SHA}\`"
+            echo "- versionName: \`${VERSION_NAME}\`"
+            echo "- 主 APK versionCode: \`${VERSION_CODE}\`"
+            echo "- 签名证书 SHA-256: \`${EXPECTED_CERT_SHA256}\`"
+            echo
+            echo "### 下载"
+            echo
+            if [[ "$BUILD_TYPE" == "release" ]]; then
+              echo "- \`AiChat-V${VERSION_NAME}.apk\`（向后兼容版，等同 arm64-v8a）"
+              echo "- \`AiChat-V${VERSION_NAME}-arm64-v8a.apk\`"
+              echo "- \`AiChat-V${VERSION_NAME}-armeabi-v7a.apk\`"
+              echo "- \`AiChat-V${VERSION_NAME}-x86_64.apk\`"
+            else
+              echo "- \`AiChat-V${VERSION_NAME}.apk\`（debug 通用包）"
+            fi
+            echo "- \`SHA256SUMS\`（执行 \`sha256sum -c SHA256SUMS\` 校验）"
+            echo
+            echo "Debug 签名密钥是公开的（\`signing/public-debug.keystore\`），任何人都可以构造相同签名的安装包；请仅从本仓库 Release 下载并核对校验和。"
+          } > "$notes_file"
+
+          shopt -s nullglob
+          assets=(release-apk/*.apk release-apk/SHA256SUMS)
+          if (( ${#assets[@]} == 0 )); then
+            echo "::error::没有可发布的产物" >&2
+            exit 1
+          fi
+
+          if existing_release="$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft)"; then
+            existing_draft="$existing_release"
+            if [[ "$SAVE_AS_DRAFT" == "true" && "$existing_draft" == "false" ]]; then
+              gh release edit "$TAG" --repo "$REPO" --draft=true
+            fi
+            if [[ "$existing_draft" == "true" ]] &&
+               ! git show-ref --verify --quiet "refs/tags/${TAG}"; then
+              gh release edit "$TAG" --repo "$REPO" --target "$COMMIT_SHA"
+            fi
+            echo "更新 Release ${TAG} 的 APK 与 SHA256SUMS"
+            gh release upload "$TAG" "${assets[@]}" --repo "$REPO" --clobber
+          else
+            release_options=(--verify-tag)
+            if [[ "$SAVE_AS_DRAFT" == "true" ]]; then
+              release_options=(--draft --target "$COMMIT_SHA")
+            fi
+            echo "创建 Release ${TAG}（草稿=${SAVE_AS_DRAFT}）"
+            gh release create "$TAG" "${assets[@]}" \
+              --repo "$REPO" \
+              --title "$TAG" \
+              --notes-file "$notes_file" \
+              "${release_options[@]}"
+          fi
