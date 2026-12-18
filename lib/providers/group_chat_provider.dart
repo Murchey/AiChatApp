@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+import '../models/chat_advanced_options.dart';
 import '../models/group_chat.dart';
 import '../models/message.dart';
 import '../models/token_usage.dart';
@@ -642,6 +643,7 @@ class GroupChatProvider extends ChangeNotifier {
     List<String> mentionedCharacterIds = const [],
     // 表情包检索器：角色可按需发送用户保存的表情包（null=关闭该能力）
     StickerMatch? Function(String query)? findSticker,
+    ChatAdvancedOptions? advancedOptions,
   }) async {
     if (getGroupById(groupId) == null) return;
     final generation = ++_replyGeneration;
@@ -732,6 +734,7 @@ class GroupChatProvider extends ChangeNotifier {
           outputInstruction: outputInstruction,
           roleplayMode: !member.isGeneralAgent && roleplayMode,
           isGeneralAgent: member.isGeneralAgent,
+          advancedOptions: advancedOptions,
           onUsage: (usage) => TokenUsageProvider.instance.addUsage(
             groupId,
             usage,

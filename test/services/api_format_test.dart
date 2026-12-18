@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:ai_chat/models/chat_advanced_options.dart';
 import 'package:ai_chat/providers/api_provider.dart';
 import 'package:ai_chat/services/llm_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -343,6 +344,88 @@ void main() {
     expect(ApiModel.fromJson(const {'id': 'x'}).apiFormat,
         ApiFormat.openaiChat);
     expect(ApiFormat.normalize('unknown'), ApiFormat.openaiChat);
+  });
+
+  group('buildChatBody 高级采样参数', () {
+    const advanced = ChatAdvancedOptions(
+      temperature: 0.55,
+      topP: 0.8,
+      topK: 42,
+      presencePenalty: 0.3,
+      frequencyPenalty: -0.2,
+    );
+
+    test('openai-chat 写入全部采样字段', () {
+      final body = LLMService.buildChatBody(
+        model: _base,
+        messages: _messages,
+        advancedOptions: advanced,
+      );
+      expect(body['temperature'], 0.55);
+      expect(body['top_p'], 0.8);
+      expect(body['top_k'], 42);
+      expect(body['presence_penalty'], 0.3);
+      expect(body['frequency_penalty'], -0.2);
+    });
+
+    test('anthropic 只写 temperature / top_p / top_k', () {
+      final body = LLMService.buildChatBody(
+        model: _base.copyWith(apiFormat: ApiFormat.anthropic),
+        messages: _messages,
+        advancedOptions: advanced,
+      );
+      expect(body['temperature'], 0.55);
+      expect(body['top_p'], 0.8);
+      expect(body['top_k'], 42);
+      expect(body.containsKey('presence_penalty'), isFalse);
+      expect(body.containsKey('frequency_penalty'), isFalse);
+    });
+
+    test('openai-responses 只写 temperature / top_p', () {
+      final body = LLMService.buildChatBody(
+        model: _base.copyWith(apiFormat: ApiFormat.openaiResponses),
+        messages: _messages,
+        advancedOptions: advanced,
+      );
+      expect(body['temperature'], 0.55);
+      expect(body['top_p'], 0.8);
+      expect(body.containsKey('top_k'), isFalse);
+      expect(body.containsKey('presence_penalty'), isFalse);
+      expect(body.containsKey('frequency_penalty'), isFalse);
+    });
+
+    test('未传高级选项时保持原有报文（无 top_p 等新增字段）', () {
+      final body = LLMService.buildChatBody(
+        model: _base,
+        messages: _messages,
+      );
+      expect(body['temperature'], 0.9);
+      expect(body.containsKey('top_p'), isFalse);
+      expect(body.containsKey('top_k'), isFalse);
+      expect(body.containsKey('presence_penalty'), isFalse);
+      expect(body.containsKey('frequency_penalty'), isFalse);
+    });
+
+    test('高级选项 temperature 为 null 时不发送 temperature', () {
+      final body = LLMService.buildChatBody(
+        model: _base,
+        messages: _messages,
+        advancedOptions: const ChatAdvancedOptions(topP: 0.5),
+      );
+      expect(body.containsKey('temperature'), isFalse);
+      expect(body['top_p'], 0.5);
+    });
+
+    test('高级选项默认值与旧报文一致', () {
+      final body = LLMService.buildChatBody(
+        model: _base,
+        messages: _messages,
+        advancedOptions: ChatAdvancedOptions.defaults,
+      );
+      expect(body['temperature'], 0.9);
+      expect(body.containsKey('top_p'), isFalse);
+      expect(body.containsKey('top_k'), isFalse);
+    });
   });
 }
 

@@ -892,6 +892,7 @@ class DesktopChatReply {
           compressModel: compressModel,
           contextLength: model.contextLength,
           compressThreshold: chatSettings.compressThreshold,
+          advancedOptions: chatSettings.advancedOptions,
         );
       } else {
         await chatProvider.runProactiveReply(
@@ -915,6 +916,7 @@ class DesktopChatReply {
           roleplayMode: isRoleplayMode,
           isGeneralAgent: isGeneralAgent,
           roleplayProgressionStyle: chatSettings.roleplayProgressionStyle.name,
+          advancedOptions: chatSettings.advancedOptions,
           findSticker: !isGeneralAgent &&
                   context.read<SettingsProvider>().allowStickerSend
               ? (query) =>

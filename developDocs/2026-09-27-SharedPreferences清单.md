@@ -85,6 +85,7 @@
 | `chat_roleplay_choices_enabled` | bool | R/W | 同上 |
 | `chat_thinking_level` | String | R/W | 同上 |
 | `chat_show_thinking_duration` | bool | R/W | 同上 |
+| `chat_advanced_options_v1` | String(JSON) | R/W | 同上（采样参数与 AI 回复正则清洗） |
 
 ---
 

@@ -20,6 +20,7 @@ bool hasUsableUserMessage(Map<String, Object> message) {
     bool roleplayMode = false,
     bool isGeneralAgent = false,
     UsageCallback? onUsage,
+    ChatAdvancedOptions? advancedOptions,
   }) async {
     final messages = [
       if (!isGeneralAgent || systemPrompt.trim().isNotEmpty)
@@ -36,15 +37,19 @@ bool hasUsableUserMessage(Map<String, Object> message) {
       onUsage: onUsage,
       messages: messages,
       maxTokens: 1024,
+      advancedOptions: advancedOptions,
     );
     final raw = completion.content;
     debugPrint('[LLMService] 模型原始响应: $raw');
-    final result =
+    final parsed =
         isGeneralAgent
             ? [raw]
             : roleplayMode
                 ? LLMService.parseRoleplayMessage(raw)
                 : LLMService.parseMessages(raw);
+    // 用户配置的「AI 回复正则清洗」只作用于解析后的最终正文；
+    // 清洗后为空的消息会被丢弃。
+    final result = advancedOptions?.cleanReplies(parsed) ?? parsed;
     debugPrint('[LLMService] 解析结果(${result.length}条): $result');
     return ProactiveResult(
       result,
@@ -214,6 +219,7 @@ bool hasUsableUserMessage(Map<String, Object> message) {
     bool roleplayMode = false,
     bool isGeneralAgent = false,
     UsageCallback? onUsage,
+    ChatAdvancedOptions? advancedOptions,
   }) async {
     String base64;
     try {
@@ -244,15 +250,17 @@ bool hasUsableUserMessage(Map<String, Object> message) {
         },
       ],
       maxTokens: 1024,
+      advancedOptions: advancedOptions,
     );
     final raw = completion.content;
     debugPrint('[LLMService] 模型原始响应: $raw');
-    final result =
+    final parsed =
         isGeneralAgent
             ? [raw]
             : roleplayMode
                 ? LLMService.parseRoleplayMessage(raw)
                 : LLMService.parseMessages(raw);
+    final result = advancedOptions?.cleanReplies(parsed) ?? parsed;
     debugPrint('[LLMService] 解析结果(${result.length}条): $result');
     return ProactiveResult(
       result,
@@ -284,6 +292,7 @@ Stream<StreamCompletionChunk> streamCompletion({
   int maxTokens = 1024,
   double temperature = 0.9,
   UsageCallback? onUsage,
+  ChatAdvancedOptions? advancedOptions,
 }) async* {
   if (model.modelName.isEmpty) {
     throw const LLMException('所选模型未填写模型名称，请到「API 设置」中检查');
@@ -308,6 +317,7 @@ Stream<StreamCompletionChunk> streamCompletion({
       temperature: temperature,
       maxTokens: maxTokens,
       stream: true,
+      advancedOptions: advancedOptions,
     ))));
     final response =
         await request.close().timeout(LLMService._responseTimeout(model));

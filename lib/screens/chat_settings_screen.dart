@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../config/theme.dart';
+import '../models/chat_advanced_options.dart';
 import '../providers/api_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/character_provider.dart';
 import '../providers/chat_settings_provider.dart';
 import '../services/llm_service.dart';
 import '../widgets/settings/settings_ui.dart';
+import 'chat_advanced_settings_screen.dart';
 
 /// 上下文条数上限（滑条最右端为【无限制】）
 const int kMaxContextCount = 999;
@@ -31,6 +33,19 @@ String _formatContextLength(int length) {
         : '${k.toStringAsFixed(1)}K';
   }
   return '$length';
+}
+
+/// 聊天设置页【高级选项】卡的摘要文案。
+String _advancedOptionsSummary(ChatAdvancedOptions options) {
+  final parts = <String>[];
+  if (options.hasCustomSampling) {
+    parts.add('已自定义 ${options.customSamplingCount} 个采样参数');
+  }
+  if (options.hasActiveCleanRule) parts.add('回复清洗已开启');
+  if (options.cleanEnabled && !options.hasActiveCleanRule) {
+    parts.add('回复清洗规则无效');
+  }
+  return parts.isEmpty ? 'temperature、top_p 等采样参数 · AI 回复正则清洗' : parts.join(' · ');
 }
 
 /// 聊天设置页面 - 上下文条数、自动压缩、使用的模型
@@ -915,6 +930,39 @@ class ChatSettingsScreen extends StatelessWidget {
                 trailing: CupertinoSwitch(
                   value: settings.showThinkingDuration,
                   onChanged: (v) => settings.setShowThinkingDuration(v),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // 高级选项：采样参数与 AI 回复正则清洗（二级页面）
+          CupertinoListSection.insetGrouped(
+            backgroundColor: context.scaffoldColor,
+            decoration: BoxDecoration(
+              color: context.listBgColor,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            header: const Text('高级选项'),
+            children: [
+              CupertinoListTile(
+                key: const Key('advanced-options-entry'),
+                title: const Text('采样参数与回复清洗'),
+                subtitle: Text(
+                  _advancedOptionsSummary(settings.advancedOptions),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: context.textSecondaryColor,
+                  ),
+                ),
+                trailing: Icon(
+                  CupertinoIcons.chevron_right,
+                  size: 18,
+                  color: context.textSecondaryColor,
+                ),
+                onTap: () => Navigator.of(context).push(
+                  CupertinoPageRoute(
+                    builder: (_) => const ChatAdvancedSettingsScreen(),
+                  ),
                 ),
               ),
             ],

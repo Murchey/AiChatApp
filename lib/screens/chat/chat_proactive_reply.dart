@@ -152,6 +152,7 @@ class ChatProactiveReply {
             compressModel: compressModel,
             contextLength: model.contextLength,
             compressThreshold: chatSettings.compressThreshold,
+            advancedOptions: chatSettings.advancedOptions,
           )
         : await chatProvider.runProactiveReply(
             conversationId: conversationId,
@@ -175,6 +176,7 @@ class ChatProactiveReply {
             isGeneralAgent: isGeneralAgent,
             roleplayProgressionStyle:
                 chatSettings.roleplayProgressionStyle.name,
+            advancedOptions: chatSettings.advancedOptions,
             findSticker: !isGeneralAgent &&
                     context.read<SettingsProvider>().allowStickerSend
                 ? (query) =>

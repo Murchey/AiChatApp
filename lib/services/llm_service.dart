@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import '../models/chat_advanced_options.dart';
 import '../models/sticker_pack.dart';
 import '../providers/api_provider.dart';
 import 'llm_model_registry.dart';
@@ -186,6 +187,13 @@ class LLMService {
   /// - openai-chat：原样透传（含思考兼容字段与 response_format）
   /// - anthropic：system 提到顶层，图片转 base64 image block，max_tokens 必填
   /// - openai-responses：system 转 instructions，文本/图片转 input_text/input_image
+  ///
+  /// [advancedOptions] 为「聊天设置 → 高级选项」中的采样参数：仅聊天回复
+  /// 请求会传入；为 null 或字段为 null 时不写入对应报文键，保持原有行为。
+  /// 各协议只写各自支持的采样字段：
+  /// - Temperature / top_p：三种格式都支持
+  /// - top_k：openai-chat 与 anthropic（部分兼容网关支持）
+  /// - presence_penalty / frequency_penalty：仅 openai-chat
   static Map<String, Object> buildChatBody({
     required ApiModel model,
     required List<Map<String, Object>> messages,
@@ -194,7 +202,17 @@ class LLMService {
     bool jsonMode = false,
     bool stream = false,
     ModelThinkingLevel? thinkingOverride,
+    ChatAdvancedOptions? advancedOptions,
   }) {
+    // 传入高级选项时以其中的 temperature 为准（null 表示明确不发送该字段）；
+    // 未传入时沿用调用方给的 temperature，保持压缩 / 朋友圈等辅助请求不变。
+    final effectiveTemperature = advancedOptions == null
+        ? temperature
+        : advancedOptions.temperature;
+    final topP = advancedOptions?.topP;
+    final topK = advancedOptions?.topK;
+    final presencePenalty = advancedOptions?.presencePenalty;
+    final frequencyPenalty = advancedOptions?.frequencyPenalty;
     switch (model.apiFormat) {
       case ApiFormat.anthropic:
         final systemParts = <String>[];
@@ -216,7 +234,9 @@ class LLMService {
           if (system.isNotEmpty) 'system': system,
           'messages': converted,
           'max_tokens': _outputLimit(model, maxTokens),
-          if (temperature != null) 'temperature': temperature,
+          if (effectiveTemperature != null) 'temperature': effectiveTemperature,
+          if (topP != null) 'top_p': topP,
+          if (topK != null) 'top_k': topK,
           if (stream) 'stream': true,
         };
       case ApiFormat.openaiResponses:
@@ -239,7 +259,8 @@ class LLMService {
           if (instructions.isNotEmpty) 'instructions': instructions,
           'input': input,
           'max_output_tokens': _outputLimit(model, maxTokens),
-          if (temperature != null) 'temperature': temperature,
+          if (effectiveTemperature != null) 'temperature': effectiveTemperature,
+          if (topP != null) 'top_p': topP,
           if (jsonMode)
             'text': {
               'format': {'type': 'json_object'}
@@ -254,7 +275,11 @@ class LLMService {
           'stream': stream,
           if (stream) 'stream_options': {'include_usage': true},
           'max_tokens': _outputLimit(model, maxTokens),
-          if (temperature != null) 'temperature': temperature,
+          if (effectiveTemperature != null) 'temperature': effectiveTemperature,
+          if (topP != null) 'top_p': topP,
+          if (topK != null) 'top_k': topK,
+          if (presencePenalty != null) 'presence_penalty': presencePenalty,
+          if (frequencyPenalty != null) 'frequency_penalty': frequencyPenalty,
           if (jsonMode) 'response_format': {'type': 'json_object'},
           ...thinkingRequestFields(model: model, level: thinkingOverride),
         };
@@ -377,6 +402,7 @@ class LLMService {
     required int maxTokens,
     double initialTemperature = 0.9,
     UsageCallback? onUsage,
+    ChatAdvancedOptions? advancedOptions,
   }) async {
     var accumulatedUsage = const ChatUsage();
     Future<void> recordUsage(ChatUsage usage) async {
@@ -392,6 +418,7 @@ class LLMService {
         temperature: initialTemperature,
         maxTokens: maxTokens,
         onUsage: recordUsage,
+        advancedOptions: advancedOptions,
       );
     } catch (_) {
       if (!model.modelName.toLowerCase().contains('kimi')) rethrow;
@@ -403,6 +430,7 @@ class LLMService {
         temperature: 1.0,
         maxTokens: maxTokens,
         onUsage: recordUsage,
+        advancedOptions: advancedOptions?.copyWith(temperature: 1.0),
       );
     }
     return CompletionResult(
@@ -568,6 +596,7 @@ class LLMService {
     int maxTokens = 512,
     bool jsonMode = false,
     UsageCallback? onUsage,
+    ChatAdvancedOptions? advancedOptions,
   }) async {
     if (model.modelName.isEmpty) {
       throw const LLMException('所选模型未填写模型名称，请到「API 设置」中检查');
@@ -590,6 +619,7 @@ class LLMService {
         temperature: temperature,
         maxTokens: maxTokens,
         jsonMode: jsonMode,
+        advancedOptions: advancedOptions,
       );
       accumulatedUsage = accumulatedUsage.add(result.usage);
       await _reportUsage(onUsage, result.usage);
@@ -620,6 +650,7 @@ class LLMService {
     required double? temperature,
     required int maxTokens,
     required bool jsonMode,
+    ChatAdvancedOptions? advancedOptions,
   }) async {
     final client = HttpClient();
     final stopwatch = Stopwatch()..start();
@@ -637,6 +668,7 @@ class LLMService {
         temperature: temperature,
         maxTokens: maxTokens,
         jsonMode: jsonMode,
+        advancedOptions: advancedOptions,
       ))));
 
       final response = await request.close().timeout(_responseTimeout(model));

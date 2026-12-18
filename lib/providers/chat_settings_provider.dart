@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/chat_advanced_options.dart';
 import '../services/llm_service.dart';
 
 /// 角色回复格式：短信短消息 / 括号动作流语C。
@@ -33,6 +34,7 @@ class ChatSettingsProvider extends ChangeNotifier {
   static const _thinkingLevelKey = 'chat_thinking_level';
   static const _showThinkingDurationKey = 'chat_show_thinking_duration';
   static const _autoMemoryKey = 'chat_auto_memory_enabled';
+  static const _advancedOptionsKey = ChatAdvancedOptions.storageKey;
 
   /// 携带上下文条数，0 表示无限制（携带全部记录）
   int _contextCount = 10;
@@ -60,6 +62,10 @@ class ChatSettingsProvider extends ChangeNotifier {
   /// 到记忆点的「AI 托管」分区（见 AutoMemoryService）。
   bool _autoMemoryEnabled = false;
 
+  /// 高级选项：采样参数（temperature / top_p / top_k / presence_penalty /
+  /// frequency_penalty）与 AI 回复正则清洗规则。
+  ChatAdvancedOptions _advancedOptions = ChatAdvancedOptions.defaults;
+
   /// 记忆池按角色停用的来源（key=角色 id，value=停用的来源标题集合，
   /// 标题见 MemoryPoolBuilder 的 kPrivateSectionTitle 等常量）。
   Map<String, Set<String>> _disabledPoolSections = {};
@@ -79,6 +85,7 @@ class ChatSettingsProvider extends ChangeNotifier {
   ModelThinkingLevel get thinkingLevel => _thinkingLevel;
   bool get showThinkingDuration => _showThinkingDuration;
   bool get autoMemoryEnabled => _autoMemoryEnabled;
+  ChatAdvancedOptions get advancedOptions => _advancedOptions;
 
   /// 该角色记忆池中已停用的来源标题集合（停用后不拼入提示词）
   Set<String> disabledPoolSectionsFor(String characterId) =>
@@ -122,6 +129,18 @@ class ChatSettingsProvider extends ChangeNotifier {
     LLMService.thinkingLevel = _thinkingLevel;
     _showThinkingDuration = prefs.getBool(_showThinkingDurationKey) ?? true;
     _autoMemoryEnabled = prefs.getBool(_autoMemoryKey) ?? false;
+    _advancedOptions = ChatAdvancedOptions.defaults;
+    final advancedRaw = prefs.getString(_advancedOptionsKey);
+    if (advancedRaw != null && advancedRaw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(advancedRaw);
+        if (decoded is Map<String, dynamic>) {
+          _advancedOptions = ChatAdvancedOptions.fromJson(decoded);
+        }
+      } catch (_) {
+        _advancedOptions = ChatAdvancedOptions.defaults;
+      }
+    }
     final raw = prefs.getString(_memoryPoolDisabledKey);
     _disabledPoolSections = {};
     if (raw != null && raw.isNotEmpty) {
@@ -264,6 +283,18 @@ class ChatSettingsProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_autoMemoryKey, value);
   }
+
+  /// 保存聊天高级选项（采样参数 + 回复正则清洗），并持久化。
+  Future<void> setAdvancedOptions(ChatAdvancedOptions options) async {
+    _advancedOptions = options;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_advancedOptionsKey, jsonEncode(options.toJson()));
+  }
+
+  /// 恢复高级选项默认值（不发送自定义采样参数，关闭回复清洗）。
+  Future<void> resetAdvancedOptions() =>
+      setAdvancedOptions(ChatAdvancedOptions.defaults);
 
   /// 设置角色记忆池某来源（标题见 MemoryPoolBuilder 常量）的启停。
   /// [enabled] 为 false 时该角色拼接提示词时将跳过该来源。

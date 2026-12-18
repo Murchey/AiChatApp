@@ -1054,6 +1054,7 @@ class _GroupChatScreenState extends State<GroupChatScreen>
       userNickname: userNickname,
       contextCount: effectiveContextCount,
       roleplayMode: chatSettings.isRoleplayMode,
+      advancedOptions: chatSettings.advancedOptions,
       // @ 提及的角色优先且必定回复
       mentionedCharacterIds: _pendingMentions,
       // 关闭「允许角色发送表情包」时不注入检索器，查询标记会被静默忽略。

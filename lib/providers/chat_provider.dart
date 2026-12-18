@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../data/local_data_store.dart';
+import '../models/chat_advanced_options.dart';
 import '../models/message.dart';
 import '../models/conversation.dart';
 import '../services/llm_service.dart';
@@ -544,6 +545,7 @@ class ChatProvider extends ChangeNotifier {
     bool enableCompression = false,
     int contextLength = 8000,
     double compressThreshold = 0.7,
+    ChatAdvancedOptions? advancedOptions,
   }) {
     final running = _runningReplies[conversationId];
     if (running != null) return running;
@@ -562,6 +564,7 @@ class ChatProvider extends ChangeNotifier {
           enableCompression: enableCompression,
           contextLength: contextLength,
           compressThreshold: compressThreshold,
+          advancedOptions: advancedOptions,
         ));
     _runningReplies[conversationId] = future;
     notifyListeners();
@@ -583,6 +586,7 @@ class ChatProvider extends ChangeNotifier {
     bool enableCompression = false,
     int contextLength = 8000,
     double compressThreshold = 0.7,
+    ChatAdvancedOptions? advancedOptions,
   }) =>
       runRoleplayStreamWithHooks(
         hooks: ChatStreamHooks(
@@ -652,6 +656,7 @@ class ChatProvider extends ChangeNotifier {
         contextCount: contextCount,
         progressionStyle: progressionStyle,
         includeChoices: includeChoices,
+        advancedOptions: advancedOptions,
       );
 
   /// 生成"角色主动发消息/回复"的消息列表。
@@ -688,6 +693,7 @@ class ChatProvider extends ChangeNotifier {
     String activeEnd = '',
     List<String> memoryPoints = const [],
     String extraSystemContext = '',
+    ChatAdvancedOptions? advancedOptions,
   }) =>
       generateProactiveMessagesWithHooks(
         hooks: ChatReplyHooks(
@@ -734,6 +740,7 @@ class ChatProvider extends ChangeNotifier {
         activeEnd: activeEnd,
         memoryPoints: memoryPoints,
         extraSystemContext: extraSystemContext,
+        advancedOptions: advancedOptions,
       );
 
   /// 生成并逐条加入角色的回复消息（微信拟真：逐条延迟渲染）。
@@ -767,6 +774,7 @@ class ChatProvider extends ChangeNotifier {
         '', // 角色记忆池等额外记忆上下文，透传给 generateProactiveMessages
     // 角色可按需发送本地表情包（自定义 + 创意工坊 Pack）；null 表示关闭该能力。
     StickerMatch? Function(String query)? findSticker,
+    ChatAdvancedOptions? advancedOptions,
   }) {
     debugPrint(
         '[ChatProvider] runProactiveReply 被调用: $conversationId replyToUser=$replyToUser');
@@ -795,6 +803,7 @@ class ChatProvider extends ChangeNotifier {
           memoryPoints: memoryPoints,
           extraSystemContext: extraSystemContext,
           findSticker: findSticker,
+          advancedOptions: advancedOptions,
         ));
     _runningReplies[conversationId] = future;
     notifyListeners();
@@ -823,6 +832,7 @@ class ChatProvider extends ChangeNotifier {
     List<String> memoryPoints = const [],
     String extraSystemContext = '',
     StickerMatch? Function(String query)? findSticker,
+    ChatAdvancedOptions? advancedOptions,
   }) async {
     debugPrint('[ChatProvider] _doRunProactiveReply 开始: $conversationId');
     try {
@@ -850,6 +860,7 @@ class ChatProvider extends ChangeNotifier {
         activeEnd: activeEnd,
         memoryPoints: memoryPoints,
         extraSystemContext: extraSystemContext,
+        advancedOptions: advancedOptions,
       );
       return await processProactiveReplyMessages(
         hooks: ProactiveReplyHooks(

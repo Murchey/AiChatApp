@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_chat/models/message.dart';
+import 'package:ai_chat/models/chat_advanced_options.dart';
 import 'package:ai_chat/providers/api_provider.dart';
 import 'package:ai_chat/providers/chat_roleplay_stream.dart';
 import 'package:ai_chat/providers/chat_token_estimator.dart';
@@ -101,7 +102,8 @@ void main() {
         baseUrl: 'http://127.0.0.1:${server.port}',
       );
 
-  Future<List<String>> run(StreamHarness harness, ApiModel selected) =>
+  Future<List<String>> run(StreamHarness harness, ApiModel selected,
+          {ChatAdvancedOptions? advancedOptions}) =>
       runRoleplayStreamWithHooks(
         hooks: harness.hooks,
         conversationId: 'conversation',
@@ -114,6 +116,7 @@ void main() {
         contextCount: 20,
         progressionStyle: '',
         includeChoices: false,
+        advancedOptions: advancedOptions,
       );
 
   test('budget overflow sends no HTTP and clears replying without placeholder',
@@ -192,5 +195,50 @@ void main() {
     final stored = jsonDecode(prefs.getString('chat_token_usage_v1')!) as Map;
     expect((stored['conversation'] as Map)['sent'], 11);
     expect((stored['conversation'] as Map)['received'], 3);
+  });
+
+  test('advanced options are sent and cleaning applies to streamed text',
+      () async {
+    final harness = StreamHarness();
+    final result = await run(
+      harness,
+      model(),
+      advancedOptions: const ChatAdvancedOptions(
+        temperature: 0.4,
+        topP: 0.75,
+        topK: 30,
+        presencePenalty: 0.3,
+        frequencyPenalty: 0.2,
+        cleanEnabled: true,
+        cleanPattern: 're',
+      ),
+    );
+
+    expect(requests, hasLength(1));
+    expect(requests.single['temperature'], 0.4);
+    expect(requests.single['top_p'], 0.75);
+    expect(requests.single['top_k'], 30);
+    expect(requests.single['presence_penalty'], 0.3);
+    expect(requests.single['frequency_penalty'], 0.2);
+    expect(result, ['ply']);
+    expect(harness.replaced.last.content, 'ply');
+  });
+
+  test('streamed reply removed entirely after cleaning leaves no bubble',
+      () async {
+    final harness = StreamHarness();
+    final result = await run(
+      harness,
+      model(),
+      advancedOptions: const ChatAdvancedOptions(
+        cleanEnabled: true,
+        cleanPattern: 'reply',
+      ),
+    );
+
+    expect(result, isEmpty);
+    expect(harness.appended, hasLength(1));
+    expect(harness.removed, [harness.appended.single.id]);
+    expect(harness.clearReplyingCalls, 1);
   });
 }

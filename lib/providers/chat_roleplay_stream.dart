@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:uuid/uuid.dart';
 
+import '../models/chat_advanced_options.dart';
 import '../models/message.dart';
 import 'api_provider.dart';
 import 'chat_compress.dart';
@@ -66,6 +67,7 @@ Future<List<String>> runRoleplayStreamWithHooks({
   required int contextCount,
   required String progressionStyle,
   required bool includeChoices,
+  ChatAdvancedOptions? advancedOptions,
 }) async {
   hooks.setLastError(null);
   final prompt = PromptBuilder.buildSystemPrompt(
@@ -135,6 +137,7 @@ Future<List<String>> runRoleplayStreamWithHooks({
     await for (final chunk in streamCompletion(
       model: model,
       messages: requestMessages,
+      advancedOptions: advancedOptions,
       onUsage: (usage) async {
         await TokenUsageProvider.instance.addUsage(
           conversationId,
@@ -151,15 +154,24 @@ Future<List<String>> runRoleplayStreamWithHooks({
       hooks.replaceMessage(
         conversationId,
         message.id,
-        message.copyWith(content: content, reasoningContent: reasoning),
+        message.copyWith(
+          // 流式期间也套用清洗，让气泡尽量只展示最终可见正文。
+          content: advancedOptions?.cleanReply(content) ?? content,
+          reasoningContent: reasoning,
+        ),
       );
       hooks.notify();
     }
     streamWatch.stop();
     final reply = LLMService.parseRoleplayReply(content);
-    content = reply.content;
+    content = advancedOptions?.cleanReply(reply.content) ?? reply.content;
     if (reply.choices.isNotEmpty) {
       await hooks.setRoleplayChoices(conversationId, reply.choices);
+    }
+    if (content.trim().isEmpty) {
+      // 清洗后没有正文：撤掉占位气泡，不留下空气泡。
+      hooks.removeMessage(conversationId, message.id);
+      return const [];
     }
     final reasoningTokens = streamUsage.reasoningTokens ??
         LLMService.estimateReasoningTokens(reasoning);

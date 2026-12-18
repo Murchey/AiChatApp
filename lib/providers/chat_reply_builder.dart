@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../models/chat_advanced_options.dart';
 import 'api_provider.dart';
 import 'chat_token_estimator.dart';
 import '../services/llm_service.dart';
@@ -60,6 +61,7 @@ Future<ProactiveResult> generateProactiveMessagesWithHooks({
   String activeEnd = '',
   List<String> memoryPoints = const [],
   String extraSystemContext = '',
+  ChatAdvancedOptions? advancedOptions,
 }) async {
   hooks.setLastError(null);
   final now = DateTime.now();
@@ -174,6 +176,7 @@ Future<ProactiveResult> generateProactiveMessagesWithHooks({
         roleplayMode: roleplayMode,
         isGeneralAgent: isGeneralAgent,
         onUsage: recordUsage,
+        advancedOptions: advancedOptions,
       );
     }
     return await generateMessages(
@@ -184,6 +187,7 @@ Future<ProactiveResult> generateProactiveMessagesWithHooks({
       roleplayMode: roleplayMode,
       isGeneralAgent: isGeneralAgent,
       onUsage: recordUsage,
+      advancedOptions: advancedOptions,
     );
   } on LLMException catch (e) {
     hooks.setLastError(e.message);
