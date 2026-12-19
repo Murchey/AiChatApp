@@ -305,6 +305,60 @@ class ChatSettingsScreen extends StatelessWidget {
     );
   }
 
+  /// 弹出「自动总结触发条数」编辑弹窗（点击条数胶囊触发）
+  void _showEditAutoMemoryInterval(
+      BuildContext context, ChatSettingsProvider settings) {
+    final controller = TextEditingController(text: '${settings.autoMemoryInterval}');
+    showCupertinoDialog(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('自动总结触发条数'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 4),
+            Text(
+              '输入 ${ChatSettingsProvider.minAutoMemoryInterval}~${ChatSettingsProvider.maxAutoMemoryInterval} 条：'
+              '对话每累计 N 条消息后，AI 会自动总结剧情并写入记忆点',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: context.textSecondaryColor,
+              ),
+            ),
+            const SizedBox(height: 12),
+            CupertinoTextField(
+              key: const Key('auto-memory-interval-input'),
+              controller: controller,
+              placeholder: '如 10',
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            ),
+          ],
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () {
+              final n = int.tryParse(controller.text.trim());
+              if (n != null) {
+                settings.setAutoMemoryInterval(n);
+              }
+              Navigator.pop(ctx);
+            },
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// 点击【压缩对话】：忽略阈值，立即压缩更早的历史消息
   Future<void> _handleManualCompress(
     BuildContext context,
@@ -788,9 +842,48 @@ class ChatSettingsScreen extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '自动总结触发条数',
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: context.textPrimaryColor,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        key: const Key('auto-memory-interval-value'),
+                        onTap: () =>
+                            _showEditAutoMemoryInterval(context, settings),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: context.accentColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '每 ${settings.autoMemoryInterval} 条',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: context.accentColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
                   child: Text(
-                    '开启后，对话每累计 10 条消息，AI 会自动整理剧情推进并写入记忆点的「AI 托管」分区；托管记忆会随提示词回传给模型，可在「记忆点管理」中查看、搜索或批量删除。',
+                    '开启后，对话每累计 ${settings.autoMemoryInterval} 条消息，AI 会自动总结剧情推进并写入记忆点的「AI 托管」分区；点按上方条数可自定义（${ChatSettingsProvider.minAutoMemoryInterval}~${ChatSettingsProvider.maxAutoMemoryInterval} 条）。托管记忆会随提示词回传给模型，可在「记忆点管理」中查看、搜索或批量删除。',
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.4,

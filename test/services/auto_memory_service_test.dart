@@ -15,6 +15,16 @@ void main() {
     expect(AutoMemoryService.shouldRecord(4, 100), isFalse);
   });
 
+  test('shouldRecord 支持自定义总结触发条数', () {
+    expect(AutoMemoryService.shouldRecord(24, 0, threshold: 25), isFalse);
+    expect(AutoMemoryService.shouldRecord(25, 0, threshold: 25), isTrue);
+    expect(AutoMemoryService.shouldRecord(30, 5, threshold: 25), isTrue);
+    expect(AutoMemoryService.shouldRecord(30, 6, threshold: 25), isFalse);
+    expect(AutoMemoryService.shouldRecord(1, 0, threshold: 1), isTrue);
+    expect(AutoMemoryService.shouldRecord(3, 100, threshold: 2), isTrue);
+    expect(AutoMemoryService.shouldRecord(1, 100, threshold: 2), isFalse);
+  });
+
   test('buildRecordHistory 过滤无关消息并截取最近窗口', () {
     final messages = <Message>[
       Message(

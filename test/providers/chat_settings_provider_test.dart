@@ -86,4 +86,35 @@ void main() {
     expect(reloaded.advancedOptions.hasCustomSampling, isFalse);
     expect(reloaded.advancedOptions.hasActiveCleanRule, isFalse);
   });
+
+  test('自动总结触发条数默认 10、可自定义持久化且越界钳制', () async {
+    SharedPreferences.setMockInitialValues({});
+    final provider = ChatSettingsProvider();
+    await provider.init();
+    expect(provider.autoMemoryInterval, 10);
+
+    await provider.setAutoMemoryInterval(25);
+    expect(provider.autoMemoryInterval, 25);
+    expect(
+      (await SharedPreferences.getInstance())
+          .getInt('chat_auto_memory_interval'),
+      25,
+    );
+
+    final reloaded = ChatSettingsProvider();
+    await reloaded.init();
+    expect(reloaded.autoMemoryInterval, 25);
+
+    await reloaded.setAutoMemoryInterval(0);
+    expect(reloaded.autoMemoryInterval, 1);
+    await reloaded.setAutoMemoryInterval(999);
+    expect(reloaded.autoMemoryInterval, 100);
+
+    // 存储中的越界值读取时也会被钳制。
+    SharedPreferences.setMockInitialValues({'chat_auto_memory_interval': 500});
+    final outOfRange = ChatSettingsProvider();
+    await outOfRange.init();
+    expect(outOfRange.autoMemoryInterval, 100);
+  });
 }
+

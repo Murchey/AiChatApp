@@ -86,6 +86,8 @@
 | `chat_thinking_level` | String | R/W | 同上 |
 | `chat_show_thinking_duration` | bool | R/W | 同上 |
 | `chat_advanced_options_v1` | String(JSON) | R/W | 同上（采样参数与 AI 回复正则清洗） |
+| `chat_auto_memory_enabled` | bool | R/W | 同上（记忆点自动托管开关） |
+| `chat_auto_memory_interval` | int | R/W | 同上（自动总结触发条数，默认 10，范围 1~100） |
 
 ---
 

@@ -12,11 +12,13 @@ import '../providers/memory_point_provider.dart';
 import '../providers/token_usage_provider.dart';
 import 'llm_service.dart';
 
-/// 记忆点自动托管：私聊每累计 [kMessagesPerRecord] 条消息，
+/// 记忆点自动托管：私聊每累计 N 条消息（默认 [kMessagesPerRecord] 条，
+/// 可在「聊天设置 → 记忆点自动托管 → 自动总结触发条数」自定义），
 /// 自动调用一次「剧情记录」，把剧情推进要点写入记忆点的「AI 托管」分区。
 class AutoMemoryService {
   AutoMemoryService._();
 
+  /// 默认的自动总结触发条数；实际阈值取 ChatSettingsProvider.autoMemoryInterval。
   static const int kMessagesPerRecord = 10;
   static const int kHistoryWindow = 30;
   static const String _cursorsKey = 'auto_memory_cursors';
@@ -42,9 +44,11 @@ class AutoMemoryService {
     return task.whenComplete(() => _backupBarriers--);
   }
 
-  static bool shouldRecord(int messageCount, int cursor) {
+  static bool shouldRecord(int messageCount, int cursor,
+      {int threshold = kMessagesPerRecord}) {
+    final step = threshold < 1 ? 1 : threshold;
     final base = cursor > messageCount ? 0 : cursor;
-    return messageCount - base >= kMessagesPerRecord;
+    return messageCount - base >= step;
   }
 
   static bool _eligible(Message message) =>
@@ -215,16 +219,18 @@ class AutoMemoryService {
             messages.indexWhere((message) => message.id == stored['lastId']);
         if (index >= 0) cursor = index + 1;
       }
-      if (!shouldRecord(messageCount, cursor)) return;
+      // 自动总结触发条数由「聊天设置」自定义（1~100，默认 10）。
+      final interval = chatSettings.autoMemoryInterval;
+      if (!shouldRecord(messageCount, cursor, threshold: interval)) return;
 
       final model = apiProvider.getModelById(chatSettings.selectedModelId);
       if (model == null) return;
       final rawName = conversation?.characterName.trim() ?? '';
       final characterName = rawName.isEmpty ? '角色' : rawName;
 
-      while (messageCount - cursor >= kMessagesPerRecord) {
+      while (messageCount - cursor >= interval) {
         if (!isCurrent()) return;
-        final nextCursor = cursor + kMessagesPerRecord;
+        final nextCursor = cursor + interval;
         checkedPrefixLength = nextCursor;
         if (!isCurrent()) return;
         final batchMessages = messages.take(nextCursor).toList(growable: false);

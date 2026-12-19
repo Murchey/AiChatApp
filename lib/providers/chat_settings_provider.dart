@@ -34,6 +34,7 @@ class ChatSettingsProvider extends ChangeNotifier {
   static const _thinkingLevelKey = 'chat_thinking_level';
   static const _showThinkingDurationKey = 'chat_show_thinking_duration';
   static const _autoMemoryKey = 'chat_auto_memory_enabled';
+  static const _autoMemoryIntervalKey = 'chat_auto_memory_interval';
   static const _advancedOptionsKey = ChatAdvancedOptions.storageKey;
 
   /// 携带上下文条数，0 表示无限制（携带全部记录）
@@ -58,9 +59,17 @@ class ChatSettingsProvider extends ChangeNotifier {
   ModelThinkingLevel _thinkingLevel = ModelThinkingLevel.defaultLevel;
   bool _showThinkingDuration = true;
 
-  /// 记忆点自动托管：开启后私聊每累计 10 条消息，AI 自动记录剧情推进
-  /// 到记忆点的「AI 托管」分区（见 AutoMemoryService）。
+  /// 自动总结触发条数的默认值：每累计 10 条消息触发一次 AI 剧情总结。
+  static const int defaultAutoMemoryInterval = 10;
+  static const int minAutoMemoryInterval = 1;
+  static const int maxAutoMemoryInterval = 100;
+
+  /// 记忆点自动托管：开启后私聊每累计 [autoMemoryInterval] 条消息，AI 自动
+  /// 整理剧情推进并记录到记忆点的「AI 托管」分区（见 AutoMemoryService）。
   bool _autoMemoryEnabled = false;
+
+  /// 自动总结触发条数：对话每累计 N 条消息触发一次 AI 剧情总结（1~100，默认 10）。
+  int _autoMemoryInterval = defaultAutoMemoryInterval;
 
   /// 高级选项：采样参数（temperature / top_p / top_k / presence_penalty /
   /// frequency_penalty）与 AI 回复正则清洗规则。
@@ -85,6 +94,7 @@ class ChatSettingsProvider extends ChangeNotifier {
   ModelThinkingLevel get thinkingLevel => _thinkingLevel;
   bool get showThinkingDuration => _showThinkingDuration;
   bool get autoMemoryEnabled => _autoMemoryEnabled;
+  int get autoMemoryInterval => _autoMemoryInterval;
   ChatAdvancedOptions get advancedOptions => _advancedOptions;
 
   /// 该角色记忆池中已停用的来源标题集合（停用后不拼入提示词）
@@ -129,6 +139,9 @@ class ChatSettingsProvider extends ChangeNotifier {
     LLMService.thinkingLevel = _thinkingLevel;
     _showThinkingDuration = prefs.getBool(_showThinkingDurationKey) ?? true;
     _autoMemoryEnabled = prefs.getBool(_autoMemoryKey) ?? false;
+    _autoMemoryInterval = (prefs.getInt(_autoMemoryIntervalKey) ??
+            defaultAutoMemoryInterval)
+        .clamp(minAutoMemoryInterval, maxAutoMemoryInterval);
     _advancedOptions = ChatAdvancedOptions.defaults;
     final advancedRaw = prefs.getString(_advancedOptionsKey);
     if (advancedRaw != null && advancedRaw.isNotEmpty) {
@@ -282,6 +295,15 @@ class ChatSettingsProvider extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_autoMemoryKey, value);
+  }
+
+  /// 设置自动总结触发条数：每累计 N 条消息触发一次 AI 剧情总结（超出范围自动钳制）。
+  Future<void> setAutoMemoryInterval(int value) async {
+    _autoMemoryInterval =
+        value.clamp(minAutoMemoryInterval, maxAutoMemoryInterval);
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_autoMemoryIntervalKey, _autoMemoryInterval);
   }
 
   /// 保存聊天高级选项（采样参数 + 回复正则清洗），并持久化。
